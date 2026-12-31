@@ -1,0 +1,10 @@
+# Environment secrets
+.env
+
+# .NET build artifacts
+bin/
+obj/
+
+# IDE files
+.vs/
+.idea/

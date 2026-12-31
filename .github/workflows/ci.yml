@@ -29,10 +29,10 @@ jobs:
           dotnet-version: '10.0.x'
 
       - name: Restore dependencies
-        run: dotnet restore
+        run: dotnet restore AgentFramework.slnx
 
-      - name: Build
-        run: dotnet build --configuration Release --no-restore
+      - name: Build solution
+        run: dotnet build AgentFramework.slnx --configuration Release --no-restore
 
       - name: Login to GitHub Container Registry
         if: github.event_name == 'push'
@@ -47,11 +47,12 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
+          file: AgentFramework.Api/Dockerfile
           push: true
           tags: |
             ${{ env.IMAGE_NAME }}:latest
             ${{ env.IMAGE_NAME }}:${{ github.sha }}
-      
+
       - name: Login to Azure using OIDC
         if: github.event_name == 'push'
         uses: azure/login@v2
@@ -70,5 +71,3 @@ jobs:
               --name agentframework-api \
               --resource-group rg-ai-learning \
               --image ghcr.io/keensap/agentframework-api:${{ github.sha }}
-
-

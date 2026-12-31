@@ -1,5 +1,7 @@
 # Environment secrets
 .env
+.env.*
+!.env.example
 
 # .NET build artifacts
 bin/
@@ -8,3 +10,9 @@ obj/
 # IDE files
 .vs/
 .idea/
+*.user
+*.suo
+
+# OS files
+.DS_Store
+Thumbs.db
