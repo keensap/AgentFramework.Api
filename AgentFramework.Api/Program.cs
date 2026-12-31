@@ -1,14 +1,20 @@
+
+using AgentFramework.Agents.Abstractions;
+using AgentFramework.Agents.Definitions;
+using AgentFramework.Agents.Orchestration;
+using AgentFramework.Agents.Registry;
+using AgentFramework.OpenRouter.Client;
+using AgentFramework.OpenRouter.DependencyInjection;
 using DotNetEnv;
 using Microsoft.Agents.AI;
-using Microsoft.Extensions.AI;
-using OpenAI;
-using OpenAI.Chat;
-
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Load local environment variables
-Env.Load();
+// Load local .env file during local development.
+if (builder.Environment.IsDevelopment())
+{
+    Env.Load();
+}
 
 var apiKey = Environment.GetEnvironmentVariable("OPENAI_API_KEY")
     ?? throw new InvalidOperationException("OPENAI_API_KEY is missing.");
@@ -19,37 +25,33 @@ var baseUrl = Environment.GetEnvironmentVariable("OPENAI_BASE_URL")
 var model = Environment.GetEnvironmentVariable("OPENAI_MODEL")
     ?? throw new InvalidOperationException("OPENAI_MODEL is missing.");
 
-// Initialize OpenRouter client
-var options = new OpenAIClientOptions
+// Register model provider.
+builder.Services.AddOpenRouter(new OpenRouterOptions
 {
-    Endpoint = new Uri(baseUrl)
-};
+    ApiKey = apiKey,
+    BaseUrl = baseUrl,
+    Model = model
+});
 
-var client = new OpenAIClient(
-    new System.ClientModel.ApiKeyCredential(apiKey),
-    options);
+// Register specialist agents.
+builder.Services.AddSingleton<AIAgent>(provider =>
+    SpecialistAgentFactory.CreateDotNetArchitect(
+        provider.GetRequiredService<Microsoft.Extensions.AI.IChatClient>()));
 
-var chatClient = client.GetChatClient(model);
+builder.Services.AddSingleton<AIAgent>(provider =>
+    SpecialistAgentFactory.CreateSecurityArchitect(
+        provider.GetRequiredService<Microsoft.Extensions.AI.IChatClient>()));
 
-// Register specialist agent
-builder.Services.AddSingleton<AIAgent>(_ =>
-    chatClient.AsAIAgent(
-        instructions: """
-            You are a senior .NET software architect.
-            Provide practical, accurate architecture guidance.
-            Focus on Clean Architecture, SOLID principles
-            and maintainable C# solutions.
-            """,
-        name: "DotNetArchitect"
-    ));
+// Register orchestration
+builder.Services.AddScoped<AgentCollaborationService>();
 
-// Add services to the container.
-// Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
+// Register agent registry.
+builder.Services.AddSingleton<IAgentRegistry, AgentRegistry>();
+
 builder.Services.AddOpenApi();
 
 var app = builder.Build();
 
-// Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
@@ -57,35 +59,18 @@ if (app.Environment.IsDevelopment())
 
 app.UseHttpsRedirection();
 
-// var summaries = new[]
-// {
-//     "Freezing", "Bracing", "Chilly", "Cool", "Mild", "Warm", "Balmy", "Hot", "Sweltering", "Scorching"
-// };
-
-// app.MapGet("/weatherforecast", () =>
-// {
-//     var forecast =  Enumerable.Range(1, 5).Select(index =>
-//         new WeatherForecast
-//         (
-//             DateOnly.FromDateTime(DateTime.Now.AddDays(index)),
-//             Random.Shared.Next(-20, 55),
-//             summaries[Random.Shared.Next(summaries.Length)]
-//         ))
-//         .ToArray();
-//     return forecast;
-// })
-// .WithName("GetWeatherForecast");
-
+// Architect endpoint.
 app.MapPost("/api/agents/architect", async (
     AskRequest request,
-    AIAgent agent) =>
+    IAgentRegistry registry) =>
 {
+    var agent = registry.GetRequiredAgent("DotNetArchitect");
+
     var session = await agent.CreateSessionAsync();
 
     var response = await agent.RunAsync(
         request.Message,
-        session
-    );
+        session);
 
     return Results.Ok(new
     {
@@ -94,21 +79,51 @@ app.MapPost("/api/agents/architect", async (
     });
 });
 
-app.MapGet("/health", () =>
+// Security architect endpoint.
+app.MapPost("/api/agents/security", async (
+    AskRequest request,
+    IAgentRegistry registry) =>
 {
+    var agent = registry.GetRequiredAgent("SecurityArchitect");
+
+    var session = await agent.CreateSessionAsync();
+
+    var response = await agent.RunAsync(
+        request.Message,
+        session);
+
     return Results.Ok(new
     {
-        Status = "Healthy",
-        Application = "AgentFramework.Api",
-        Timestamp = DateTimeOffset.UtcNow
+        Agent = agent.Name,
+        Answer = response.ToString()
     });
 });
+
+
+app.MapPost("/api/agents/collaborate", async (
+    CollaborationRequest request,
+    AgentCollaborationService collaboration) =>
+{
+    var result = await collaboration.RunAsync(
+        request.Message);
+
+    return Results.Ok(new
+    {
+        ArchitectureProposal = result.ArchitectureProposal,
+        SecurityReview = result.SecurityReview,
+        RevisedArchitecture = result.RevisedArchitecture
+    });
+});
+
+app.MapGet("/health", () => Results.Ok(new
+{
+    Status = "Healthy",
+    Application = "AgentFramework.Api",
+    Timestamp = DateTimeOffset.UtcNow
+}));
 
 app.Run();
 
 public record AskRequest(string Message);
 
-record WeatherForecast(DateOnly Date, int TemperatureC, string? Summary)
-{
-    public int TemperatureF => 32 + (int)(TemperatureC / 0.5556);
-}
+public record CollaborationRequest(string Message);
