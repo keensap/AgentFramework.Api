@@ -8,14 +8,19 @@ public sealed class AgentCollaboration(
     AIAgent securityAgent)
 {
     public async Task<AgentCollaborationResult> RunAsync(
-        string problemStatement)
+        string problemStatement,
+        CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(problemStatement);
+
+        cancellationToken.ThrowIfCancellationRequested();
+
         // Create independent sessions.
         var architectureSession =
-            await developerAgent.CreateSessionAsync();
+            await developerAgent.CreateSessionAsync(cancellationToken);
 
         var reviewSession =
-            await securityAgent.CreateSessionAsync();
+            await securityAgent.CreateSessionAsync(cancellationToken);
 
         // Step 1: Architecture proposal.
         var architecture = await developerAgent.RunAsync(
@@ -28,7 +33,8 @@ public sealed class AgentCollaboration(
             Keep the proposal concise. Focus on tenant isolation,
             authentication, authorization and role management.
             """,
-            architectureSession);
+            architectureSession,
+            cancellationToken: cancellationToken);
 
         // Step 2: Security review.
         var review = await securityAgent.RunAsync(
@@ -41,7 +47,8 @@ public sealed class AgentCollaboration(
             Architecture proposal:
             {architecture}
             """,
-            reviewSession);
+            reviewSession,
+            cancellationToken: cancellationToken);
 
         // Step 3: Revise the architecture.
         var revisedArchitecture = await developerAgent.RunAsync(
@@ -60,7 +67,8 @@ public sealed class AgentCollaboration(
 
             Produce the revised architecture.
             """,
-            architectureSession);
+            architectureSession,
+            cancellationToken: cancellationToken);
 
         return new AgentCollaborationResult(
             architecture.ToString(),
@@ -72,5 +80,4 @@ public sealed class AgentCollaboration(
 public sealed record AgentCollaborationResult(
     string ArchitectureProposal,
     string SecurityReview,
-    string RevisedArchitecture
-    );
+    string RevisedArchitecture);

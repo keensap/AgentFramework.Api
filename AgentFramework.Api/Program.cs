@@ -8,30 +8,18 @@ using AgentFramework.OpenRouter.DependencyInjection;
 using DotNetEnv;
 using Microsoft.Agents.AI;
 
-var builder = WebApplication.CreateBuilder(args);
 
-// Load local .env file during local development.
-if (builder.Environment.IsDevelopment())
+// Load local environment variables before creating the builder.
+if (Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT")
+    == Environments.Development)
 {
     Env.Load();
 }
 
-var apiKey = Environment.GetEnvironmentVariable("OPENAI_API_KEY")
-    ?? throw new InvalidOperationException("OPENAI_API_KEY is missing.");
-
-var baseUrl = Environment.GetEnvironmentVariable("OPENAI_BASE_URL")
-    ?? throw new InvalidOperationException("OPENAI_BASE_URL is missing.");
-
-var model = Environment.GetEnvironmentVariable("OPENAI_MODEL")
-    ?? throw new InvalidOperationException("OPENAI_MODEL is missing.");
+var builder = WebApplication.CreateBuilder(args);
 
 // Register model provider.
-builder.Services.AddOpenRouter(new OpenRouterOptions
-{
-    ApiKey = apiKey,
-    BaseUrl = baseUrl,
-    Model = model
-});
+builder.Services.AddOpenRouter();
 
 // Register specialist agents.
 builder.Services.AddSingleton<AIAgent>(provider =>
@@ -50,7 +38,21 @@ builder.Services.AddSingleton<IAgentRegistry, AgentRegistry>();
 
 builder.Services.AddOpenApi();
 
+builder.Services.AddProblemDetails(options =>
+{
+    options.CustomizeProblemDetails = context =>
+    {
+        context.ProblemDetails.Instance =
+            context.HttpContext.Request.Path;
+
+        context.ProblemDetails.Extensions["traceId"] =
+            context.HttpContext.TraceIdentifier;
+    };
+});
+
 var app = builder.Build();
+
+app.UseExceptionHandler();
 
 if (app.Environment.IsDevelopment())
 {
@@ -62,15 +64,26 @@ app.UseHttpsRedirection();
 // Architect endpoint.
 app.MapPost("/api/agents/architect", async (
     AskRequest request,
-    IAgentRegistry registry) =>
+    IAgentRegistry registry,
+    CancellationToken cancellationToken) =>
 {
+    if (string.IsNullOrWhiteSpace(request.Message))
+    {
+        return Results.ValidationProblem(
+            new Dictionary<string, string[]>
+            {
+                ["message"] = ["Message cannot be empty."]
+            });
+    }
+
     var agent = registry.GetRequiredAgent("DotNetArchitect");
 
-    var session = await agent.CreateSessionAsync();
+    var session = await agent.CreateSessionAsync(cancellationToken);
 
     var response = await agent.RunAsync(
         request.Message,
-        session);
+        session,
+        cancellationToken: cancellationToken);
 
     return Results.Ok(new
     {
@@ -82,15 +95,26 @@ app.MapPost("/api/agents/architect", async (
 // Security architect endpoint.
 app.MapPost("/api/agents/security", async (
     AskRequest request,
-    IAgentRegistry registry) =>
+    IAgentRegistry registry,
+    CancellationToken cancellationToken) =>
 {
+    if (string.IsNullOrWhiteSpace(request.Message))
+    {
+        return Results.ValidationProblem(
+            new Dictionary<string, string[]>
+            {
+                ["message"] = ["Message cannot be empty."]
+            });
+    }
+
     var agent = registry.GetRequiredAgent("SecurityArchitect");
 
-    var session = await agent.CreateSessionAsync();
+    var session = await agent.CreateSessionAsync(cancellationToken);
 
     var response = await agent.RunAsync(
         request.Message,
-        session);
+        session,
+        cancellationToken: cancellationToken);
 
     return Results.Ok(new
     {
@@ -102,10 +126,21 @@ app.MapPost("/api/agents/security", async (
 
 app.MapPost("/api/agents/collaborate", async (
     CollaborationRequest request,
-    AgentCollaborationService collaboration) =>
+    AgentCollaborationService collaboration,
+    CancellationToken cancellationToken) =>
 {
+    if (string.IsNullOrWhiteSpace(request.Message))
+    {
+        return Results.ValidationProblem(
+            new Dictionary<string, string[]>
+            {
+                ["message"] = ["Message cannot be empty."]
+            });
+    }
+
     var result = await collaboration.RunAsync(
-        request.Message);
+        request.Message,
+        cancellationToken);
 
     return Results.Ok(new
     {

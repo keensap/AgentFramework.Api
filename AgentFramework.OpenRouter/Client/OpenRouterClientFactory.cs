@@ -1,45 +1,34 @@
 
+using Microsoft.Extensions.Options;
 using OpenAI;
 using OpenAI.Chat;
 
 namespace AgentFramework.OpenRouter.Client;
 
-public sealed class OpenRouterOptions
-{
-    public required string ApiKey { get; init; }
-
-    public required string BaseUrl { get; init; }
-
-    public required string Model { get; init; }
-}
-
 public sealed class OpenRouterClientFactory
 {
     private readonly OpenRouterOptions _options;
+    private readonly Uri _endpoint;
 
-    public OpenRouterClientFactory(OpenRouterOptions options)
+    public OpenRouterClientFactory(
+        IOptions<OpenRouterOptions> options)
     {
         ArgumentNullException.ThrowIfNull(options);
 
-        if (string.IsNullOrWhiteSpace(options.ApiKey))
-            throw new ArgumentException("API key is required.");
+        _options = options.Value;
 
         if (!Uri.TryCreate(
-                options.BaseUrl,
+                _options.BaseUrl,
                 UriKind.Absolute,
-                out var endpoint))
+                out var endpoint) ||
+            endpoint.Scheme != Uri.UriSchemeHttps)
         {
-            throw new ArgumentException("Invalid OpenRouter BaseUrl.");
+            throw new ArgumentException(
+                "OpenRouter BaseUrl must be a valid HTTPS URL.");
         }
 
-        if (string.IsNullOrWhiteSpace(options.Model))
-            throw new ArgumentException("Model is required.");
-
-        _options = options;
         _endpoint = endpoint;
     }
-
-    private readonly Uri _endpoint;
 
     public ChatClient CreateChatClient()
     {

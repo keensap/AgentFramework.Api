@@ -7,9 +7,12 @@ public sealed class AgentCollaborationService(
     IAgentRegistry registry)
 {
     public async Task<AgentCollaborationResult> RunAsync(
-        string problemStatement)
+        string problemStatement,
+        CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(problemStatement);
+
+        cancellationToken.ThrowIfCancellationRequested();
 
         var developerAgent =
             registry.GetRequiredAgent("DotNetArchitect");
@@ -21,6 +24,8 @@ public sealed class AgentCollaborationService(
             developerAgent,
             securityAgent);
 
-        return await collaboration.RunAsync(problemStatement);
+        return await collaboration.RunAsync(
+            problemStatement,
+            cancellationToken);
     }
 }
